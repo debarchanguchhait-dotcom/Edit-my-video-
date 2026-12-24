@@ -79,6 +79,26 @@ async def make_voice():
     voice = edge_tts.Communicate(SCRIPT, "en-US-AriaNeural", rate="-4%", volume="+0%")
     await voice.save(str(OUT / "narration.mp3"))
 
+def fit_narration_to_ten_minutes():
+    """Fit the complete narration to a 10-minute runtime with modest tempo adjustment."""
+    audio = OUT / "narration.mp3"
+    source_duration = duration(audio)
+    target_duration = 600.0
+    tempo = source_duration / target_duration
+    if not 0.85 <= tempo <= 1.20:
+        raise RuntimeError(
+            f"Narration is {source_duration:.1f}s; its required tempo adjustment "
+            f"({tempo:.3f}x) is outside the safe range. Revise the script."
+        )
+    fitted = OUT / "narration_fitted.mp3"
+    run([
+        "ffmpeg", "-y", "-i", str(audio),
+        "-filter:a", f"atempo={tempo:.6f}",
+        "-t", str(target_duration), "-c:a", "libmp3lame", "-b:a", "192k",
+        str(fitted)
+    ])
+    fitted.replace(audio)
+
 def duration(path):
     return float(subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -173,5 +193,6 @@ def render(files):
 if __name__ == "__main__":
     footage = search_and_download()
     asyncio.run(make_voice())
+    fit_narration_to_ten_minutes()
     render(footage)
     print(f"Finished: {OUT / 'KNOWSPHERE_Earth_Stopped_Spinning.mp4'}")
