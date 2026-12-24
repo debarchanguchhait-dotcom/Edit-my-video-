@@ -9,7 +9,7 @@ MEDIA = OUT / "media"
 OUT.mkdir(exist_ok=True)
 MEDIA.mkdir(exist_ok=True)
 SCRIPT = (ROOT / "script.txt").read_text(encoding="utf-8").strip()
-KEY = os.environ.get("PIXABAY_API_KEY")
+KEY = os.environ.get("PEXELS_API_KEY")
 
 SCENES = [
     "planet earth from space", "earth rotating globe stars", "earth horizon sunrise space",
@@ -25,26 +25,35 @@ def run(cmd):
 
 def search_and_download():
     if not KEY:
-        raise SystemExit("Missing PIXABAY_API_KEY GitHub secret.")
+        raise SystemExit("Missing PEXELS_API_KEY GitHub secret.")
     files, credits, seen = [], [], set()
+    headers = {"Authorization": KEY}
     for index, query in enumerate(SCENES, 1):
         response = requests.get(
-            "https://pixabay.com/api/videos/",
-            params={"key": KEY, "q": query, "video_type": "film", "safesearch": "true", "per_page": 10},
+            "https://api.pexels.com/videos/search",
+            headers=headers,
+            params={"query": query, "per_page": 8, "orientation": "landscape"},
             timeout=45,
         )
+        if response.status_code == 429:
+            raise RuntimeError("Pexels rate limit reached. Wait before running the workflow again.")
         response.raise_for_status()
-        hits = response.json().get("hits", [])
-        hit = next((h for h in hits if h.get("id") not in seen), None)
+        hits = response.json().get("videos", [])
+        hit = next((v for v in hits if v.get("id") not in seen), None)
         if not hit:
             continue
         seen.add(hit.get("id"))
-        variants = hit.get("videos", {})
-        video = variants.get("large") or variants.get("medium") or variants.get("small")
-        if not video or not video.get("url"):
+        variants = sorted(
+            hit.get("video_files", []),
+            key=lambda v: (v.get("width", 0), v.get("height", 0)),
+            reverse=True,
+        )
+        video = next((v for v in variants if v.get("width", 0) >= 1280 and v.get("link")), None)
+        video = video or next((v for v in variants if v.get("link")), None)
+        if not video:
             continue
         path = MEDIA / f"clip_{index:02d}.mp4"
-        with requests.get(video["url"], stream=True, timeout=120) as stream:
+        with requests.get(video["link"], stream=True, timeout=120) as stream:
             stream.raise_for_status()
             with path.open("wb") as target:
                 for chunk in stream.iter_content(1024 * 1024):
@@ -52,12 +61,17 @@ def search_and_download():
                         target.write(chunk)
         if path.stat().st_size > 100_000:
             files.append(path)
-            credits.append(f"{hit.get('tags','video')} — {hit.get('user','Pixabay contributor')}: {hit.get('pageURL','')}")
+            user = hit.get("user", {})
+            credits.append(
+                f"{hit.get('url', 'Pexels video')} — "
+                f"{user.get('name', 'Pexels contributor')} "
+                f"({user.get('url', 'Pexels')})"
+            )
     if len(files) < 4:
         raise RuntimeError(f"Only {len(files)} usable stock clips found. Need at least 4; try again later.")
     (OUT / "footage_credits.txt").write_text(
-        "Footage sourced from Pixabay. Review each item against the current Pixabay Content License before publishing.\n"
-        + "\n".join(credits) + "\n", encoding="utf-8"
+        "Footage sourced from Pexels. Review the current Pexels license and each clip's usage terms before publishing.\\n"
+        + "\\n".join(credits) + "\\n", encoding="utf-8"
     )
     return files
 
