@@ -1,0 +1,35 @@
+name: Build KNOWSPHERE documentary
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+      - name: Install Python and FFmpeg
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Download free stock footage and render
+        env:
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: python build_video.py
+      - name: Save finished MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: KNOWSPHERE-documentary
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
